@@ -1,0 +1,512 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0b0b12">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Choosi">
+<meta name="description" content="Choosi – Finger auflegen, Zufall entscheidet: Person auswählen, Teams bilden, Reihenfolge festlegen.">
+<title>Choosi</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-180.png">
+<style>
+  :root{
+    --bg:#0b0b12; --fg:#f4f4f8; --muted:#8b8ba3; --panel:#16161f; --panel2:#1e1e2b;
+    --line:#2a2a3a; --accent:#ff4d6d;
+  }
+  *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+  html,body{height:100%;overflow:hidden;background:var(--bg);color:var(--fg);
+    font-family:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    overscroll-behavior:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+  button{font:inherit;color:inherit;cursor:pointer}
+  canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+
+  /* ---------- Top controls ---------- */
+  .top{position:fixed;top:0;left:0;right:0;z-index:5;display:flex;flex-direction:column;align-items:center;gap:10px;
+    padding:calc(env(safe-area-inset-top) + 14px) 12px 12px;pointer-events:none;transition:opacity .25s,transform .25s}
+  .top > *{pointer-events:auto}
+  body.active .top,body.active .bottom{opacity:0;transform:translateY(-8px)}
+  body.active .top > *,body.active .bottom > *{pointer-events:none}
+  .brand{font-weight:800;letter-spacing:.02em;font-size:15px;color:var(--muted);display:flex;align-items:center;gap:8px}
+  .brand i{width:10px;height:10px;border-radius:50%;background:var(--accent);box-shadow:16px 0 0 #3a86ff,32px 0 0 #06d6a0;margin-right:32px}
+  .seg{display:flex;background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:4px;gap:2px}
+  .seg button{border:0;background:transparent;color:var(--muted);font-weight:650;font-size:14px;padding:10px 15px;border-radius:999px;transition:.2s}
+  .seg button.on{background:var(--fg);color:var(--bg)}
+  .stepper{display:flex;align-items:center;gap:4px;background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:4px}
+  .stepper button{width:36px;height:36px;border-radius:50%;border:0;background:var(--panel2);font-size:20px;line-height:1}
+  .stepper button:active{transform:scale(.92)}
+  .stepper span{min-width:118px;text-align:center;font-weight:650;font-size:14px}
+  .stepper.hidden{visibility:hidden}
+
+  /* ---------- Hint ---------- */
+  .hint{position:fixed;left:0;right:0;top:50%;transform:translateY(-50%);text-align:center;pointer-events:none;
+    padding:0 28px;transition:opacity .3s}
+  body.active .hint{opacity:0}
+  .hint .rings{position:relative;width:96px;height:96px;margin:0 auto 26px}
+  .hint .rings b{position:absolute;inset:0;border-radius:50%;border:3px solid var(--accent);animation:ping 2.4s ease-out infinite}
+  .hint .rings b:nth-child(2){border-color:#3a86ff;animation-delay:.8s}
+  .hint .rings b:nth-child(3){border-color:#06d6a0;animation-delay:1.6s}
+  .hint .rings em{position:absolute;inset:30px;border-radius:50%;background:var(--fg)}
+  @keyframes ping{0%{transform:scale(.35);opacity:1}100%{transform:scale(1.25);opacity:0}}
+  .hint h1{font-size:clamp(24px,6vw,34px);font-weight:800;letter-spacing:-.01em}
+  .hint p{color:var(--muted);margin-top:8px;font-size:15px;line-height:1.45}
+
+  /* ---------- Bottom ---------- */
+  .bottom{position:fixed;left:0;right:0;bottom:0;z-index:5;display:flex;justify-content:center;
+    padding:12px 12px calc(env(safe-area-inset-bottom) + 16px);pointer-events:none;transition:opacity .25s,transform .25s}
+  .bottom > *{pointer-events:auto}
+  .pill{border:1px solid var(--line);background:var(--panel);border-radius:999px;padding:12px 18px;font-weight:650;font-size:14px;display:flex;gap:8px;align-items:center}
+  .pill:active{transform:scale(.97)}
+
+  /* ---------- Names sheet ---------- */
+  .sheet{position:fixed;inset:0;z-index:10;background:rgba(5,5,10,.6);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);
+    display:flex;justify-content:center;align-items:flex-end;opacity:0;pointer-events:none;transition:opacity .25s}
+  .sheet.open{opacity:1;pointer-events:auto}
+  .sheet-inner{width:100%;max-width:640px;max-height:92%;overflow:auto;background:var(--panel);border:1px solid var(--line);border-bottom:0;
+    border-radius:22px 22px 0 0;padding:18px 18px calc(env(safe-area-inset-bottom) + 22px);transform:translateY(30px);transition:transform .3s;
+    -webkit-user-select:text;user-select:text}
+  .sheet.open .sheet-inner{transform:none}
+  @media (min-width:700px){.sheet{align-items:center}.sheet-inner{border-radius:22px;border-bottom:1px solid var(--line)}}
+  .sheet header{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
+  .sheet h2{font-size:20px;font-weight:800}
+  .x{width:36px;height:36px;border-radius:50%;border:0;background:var(--panel2);font-size:16px}
+  textarea{width:100%;min-height:140px;resize:vertical;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:14px;
+    padding:12px 14px;font-family:inherit;font-size:15px;line-height:1.5;outline:none}
+  textarea:focus{border-color:#4a4a66}
+  .meta{display:flex;justify-content:space-between;align-items:center;margin:8px 2px 14px;color:var(--muted);font-size:13px}
+  .link{border:0;background:none;color:var(--muted);text-decoration:underline;font-size:13px}
+  .tools{display:grid;gap:10px}
+  .tool{display:flex;gap:10px;align-items:center;background:var(--panel2);border:1px solid var(--line);border-radius:16px;padding:10px}
+  .tool .go{flex:1;border:0;border-radius:12px;padding:13px 14px;font-weight:750;font-size:15px;text-align:left;background:var(--fg);color:var(--bg);white-space:nowrap}
+  .tool .go:active{transform:scale(.98)}
+  .tool .stepper{background:var(--bg)}
+  .tool .stepper span{min-width:86px}
+  .check{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:13px;margin:2px 4px 0}
+  .check input{width:18px;height:18px;accent-color:var(--accent)}
+  .result{margin-top:16px}
+  .big{background:var(--bg);border:1px solid var(--line);border-radius:18px;padding:26px 16px;text-align:center}
+  .big .lbl{color:var(--muted);font-size:13px;font-weight:650;text-transform:uppercase;letter-spacing:.08em}
+  .big .name{font-size:clamp(28px,8vw,44px);font-weight:850;margin-top:8px;line-height:1.15;word-break:break-word}
+  .big .name.spin{opacity:.55}
+  .big .name.win{animation:pop .45s cubic-bezier(.2,1.6,.4,1)}
+  @keyframes pop{0%{transform:scale(.6);opacity:0}100%{transform:scale(1);opacity:1}}
+  .teams{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+  .team{background:var(--bg);border:1px solid var(--line);border-radius:16px;overflow:hidden;animation:pop .4s both}
+  .team h3{padding:10px 12px;font-size:14px;font-weight:800;color:#0b0b12}
+  .team ul{list-style:none;padding:8px 12px 12px}
+  .team li{padding:4px 0;font-size:15px}
+  ol.order{background:var(--bg);border:1px solid var(--line);border-radius:16px;padding:8px 12px;list-style:none;counter-reset:n}
+  ol.order li{counter-increment:n;display:flex;gap:12px;align-items:center;padding:8px 2px;border-bottom:1px solid var(--line);font-size:15px;animation:pop .35s both}
+  ol.order li:last-child{border-bottom:0}
+  ol.order li::before{content:counter(n);width:28px;height:28px;border-radius:50%;background:var(--panel2);display:grid;place-items:center;font-weight:800;font-size:13px;flex:none}
+  .resbar{display:flex;justify-content:flex-end;gap:12px;margin-top:8px}
+  .drawn{margin-top:10px;color:var(--muted);font-size:13px}
+  .msg{color:var(--muted);text-align:center;padding:14px;font-size:14px}
+</style>
+</head>
+<body>
+<canvas id="cv"></canvas>
+
+<div class="top">
+  <div class="brand"><i></i>CHOOSI</div>
+  <div class="seg" id="modes">
+    <button data-mode="pick" class="on">Auswahl</button>
+    <button data-mode="teams">Teams</button>
+    <button data-mode="order">Reihenfolge</button>
+  </div>
+  <div class="stepper" id="stepper">
+    <button id="minus" aria-label="weniger">−</button>
+    <span id="stepLabel">1 Person</span>
+    <button id="plus" aria-label="mehr">+</button>
+  </div>
+</div>
+
+<div class="hint" id="hint">
+  <div class="rings"><b></b><b></b><b></b><em></em></div>
+  <h1>Alle einen Finger auflegen</h1>
+  <p id="hintSub">Nach kurzer Zeit wird 1 Person ausgewählt.</p>
+</div>
+
+<div class="bottom">
+  <button class="pill" id="openNames">📝 Namen-Liste</button>
+</div>
+
+<div class="sheet" id="sheet" aria-hidden="true">
+  <div class="sheet-inner">
+    <header>
+      <h2>Namen-Liste</h2>
+      <button class="x" id="closeNames" aria-label="Schließen">✕</button>
+    </header>
+    <textarea id="names" placeholder="Ein Name pro Zeile (oder mit Komma getrennt)&#10;Anna&#10;Ben&#10;Clara&#10;…"></textarea>
+    <div class="meta"><span id="nameCount">0 Namen</span><button class="link" id="clearNames">Liste leeren</button></div>
+
+    <div class="tools">
+      <div>
+        <div class="tool">
+          <button class="go" id="pickBtn">🎯 Ziehen</button>
+          <div class="stepper"><button data-k="nPick" data-d="-1">−</button><span id="nPickLbl">1 Person</span><button data-k="nPick" data-d="1">+</button></div>
+        </div>
+        <label class="check"><input type="checkbox" id="noRepeat"> Ohne Wiederholung (Gezogene kommen nicht nochmal dran)</label>
+      </div>
+      <div class="tool">
+        <button class="go" id="teamsBtn">👥 Teams bilden</button>
+        <div class="stepper"><button data-k="nTeams" data-d="-1">−</button><span id="nTeamsLbl">2 Teams</span><button data-k="nTeams" data-d="1">+</button></div>
+      </div>
+      <div class="tool">
+        <button class="go" id="orderBtn">🔢 Reihenfolge auslosen</button>
+      </div>
+    </div>
+
+    <div class="result" id="result"></div>
+  </div>
+</div>
+
+<script>
+(() => {
+  'use strict';
+
+  /* ================= Helpers ================= */
+  const $ = s => document.querySelector(s);
+  const TAU = Math.PI * 2;
+  const COLORS = ['#ff4d6d','#ffb703','#06d6a0','#4cc9f0','#9b5de5','#f15bb5','#fb8500','#80ed99','#3a86ff','#ff006e','#e9ff70','#c77dff'];
+  const TEAM_COLORS = ['#ff4d6d','#3a86ff','#06d6a0','#ffb703','#9b5de5','#fb8500','#f15bb5','#4cc9f0'];
+  const TEAM_NAMES = ['Rot','Blau','Grün','Gelb','Lila','Orange','Pink','Türkis'];
+  const BG = '#0b0b12';
+  const DELAY = 2200;          // ms Ruhezeit bis zur Entscheidung
+  const MAX_TOUCHES = 12;
+
+  const rnd = n => { // kryptografisch sauberer Zufall
+    if (window.crypto && crypto.getRandomValues) {
+      const a = new Uint32Array(1), lim = Math.floor(0x100000000 / n) * n;
+      do crypto.getRandomValues(a); while (a[0] >= lim);
+      return a[0] % n;
+    }
+    return Math.floor(Math.random() * n);
+  };
+  const shuffle = arr => { const a = arr.slice(); for (let i = a.length - 1; i > 0; i--) { const j = rnd(i + 1); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+  const store = {
+    get(k, d) { try { const v = localStorage.getItem('choosi.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+    set(k, v) { try { localStorage.setItem('choosi.' + k, JSON.stringify(v)); } catch {} }
+  };
+  const vibrate = p => { try { navigator.vibrate && navigator.vibrate(p); } catch {} };
+  const hex = h => [1,3,5].map(i => parseInt(h.slice(i, i + 2), 16));
+  const mix = (a, b, t) => { const A = hex(a), B = hex(b); return `rgb(${A.map((v, i) => Math.round(v + (B[i] - v) * t)).join(',')})`; };
+  const easeOut = t => 1 - Math.pow(1 - t, 3);
+  const esc = s => s.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+  /* ================= Finger-Modus ================= */
+  const cv = $('#cv'), ctx = cv.getContext('2d');
+  let W = 0, H = 0, DPR = 1, R = 50;
+
+  const S = {
+    mode: store.get('mode', 'pick'),
+    winners: store.get('winners', 1),
+    teams: store.get('teams', 2),
+    phase: 'idle',            // idle | counting | done
+    touches: new Map(),
+    changedAt: 0,
+    doneAt: 0,
+  };
+
+  function resize() {
+    DPR = Math.min(window.devicePixelRatio || 1, 3);
+    W = innerWidth; H = innerHeight;
+    cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
+    R = Math.max(40, Math.min(66, Math.min(W, H) * 0.1));
+  }
+  addEventListener('resize', resize); resize();
+
+  const active = () => [...S.touches.values()].filter(t => !t.leaving);
+  const minNeeded = () => S.mode === 'pick' ? S.winners + 1 : S.mode === 'teams' ? Math.max(2, S.teams) : 2;
+
+  function nextColor() {
+    const used = new Set(active().map(t => t.color));
+    const free = COLORS.filter(c => !used.has(c));
+    const pool = free.length ? free : COLORS;
+    return pool[rnd(pool.length)];
+  }
+
+  function changed() {
+    S.changedAt = performance.now();
+    if (S.phase !== 'done') S.phase = active().length >= minNeeded() ? 'counting' : 'idle';
+    document.body.classList.toggle('active', S.touches.size > 0);
+  }
+
+  function reset() {
+    S.phase = 'idle';
+    for (const t of S.touches.values()) { t.win = false; t.loser = false; t.label = ''; t.toColor = null; t.mix = 0; t.target = t.leaving ? 0 : 1; }
+  }
+
+  cv.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    if (S.phase === 'done' || active().length >= MAX_TOUCHES) return;
+    S.touches.set(e.pointerId, {
+      id: e.pointerId, x: e.clientX, y: e.clientY, color: nextColor(),
+      seed: Math.random() * TAU, scale: 0, target: 1, mix: 0, toColor: null,
+      label: '', win: false, loser: false, leaving: false
+    });
+    try { cv.setPointerCapture(e.pointerId); } catch {}
+    vibrate(8);
+    changed();
+  }, { passive: false });
+
+  cv.addEventListener('pointermove', e => {
+    const t = S.touches.get(e.pointerId);
+    if (t && !t.leaving) { t.x = e.clientX; t.y = e.clientY; }
+  });
+
+  function lift(e) {
+    const t = S.touches.get(e.pointerId);
+    if (!t || t.leaving) return;
+    t.leaving = true; t.target = 0;
+    if (S.phase === 'done') {
+      if (active().length === 0) reset();
+    } else changed();
+    document.body.classList.toggle('active', active().length > 0 || S.phase === 'done' && S.touches.size > 0);
+  }
+  cv.addEventListener('pointerup', lift);
+  cv.addEventListener('pointercancel', lift);
+  addEventListener('contextmenu', e => e.preventDefault());
+
+  function decide() {
+    const a = shuffle(active());
+    if (S.mode === 'pick') {
+      a.forEach((t, i) => { t.win = i < S.winners; if (!t.win) { t.loser = true; t.target = 0; } });
+    } else if (S.mode === 'teams') {
+      a.forEach((t, i) => { const k = i % S.teams; t.toColor = TEAM_COLORS[k]; t.label = TEAM_NAMES[k]; });
+    } else {
+      a.forEach((t, i) => { t.label = String(i + 1); });
+    }
+    S.phase = 'done'; S.doneAt = performance.now();
+    vibrate([40, 60, 120]);
+  }
+
+  function circle(x, y, r) { ctx.beginPath(); ctx.arc(x, y, Math.max(0, r), 0, TAU); }
+
+  let last = performance.now();
+  function frame(now) {
+    const dt = Math.min(0.05, (now - last) / 1000); last = now;
+    const k = 1 - Math.exp(-dt * 11);
+    const time = now / 1000;
+
+    if (S.phase === 'counting' && now - S.changedAt >= DELAY) decide();
+
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    ctx.fillStyle = BG; ctx.fillRect(0, 0, W, H);
+
+    const winners = [...S.touches.values()].filter(t => t.win && !t.leaving);
+
+    // Gewinner-Reveal: Bildschirm füllt sich mit der Gewinnerfarbe
+    if (S.phase === 'done' && S.mode === 'pick' && winners.length) {
+      const p = easeOut(Math.min(1, (now - S.doneAt) / 750));
+      if (winners.length === 1) {
+        const w = winners[0];
+        ctx.fillStyle = w.color; circle(w.x, w.y, R + p * Math.hypot(W, H)); ctx.fill();
+        ctx.fillStyle = BG; circle(w.x, w.y, R * (1 + 0.75 * p)); ctx.fill();
+      } else {
+        for (const w of winners) {
+          ctx.globalAlpha = 0.18 * p; ctx.fillStyle = w.color; circle(w.x, w.y, R * (1 + 3 * p)); ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+      }
+    }
+
+    const prog = S.phase === 'counting' ? Math.min(1, (now - S.changedAt) / DELAY) : 0;
+
+    for (const t of S.touches.values()) {
+      t.scale += (t.target - t.scale) * k;
+      if (t.toColor) t.mix += (1 - t.mix) * k;
+      if (t.leaving && t.scale < 0.02) { S.touches.delete(t.id); continue; }
+      if (t.scale < 0.01) continue;
+
+      const pulse = S.phase === 'done'
+        ? (t.win ? 1 + 0.07 * Math.sin(time * 4) : 1)
+        : 1 + 0.06 * Math.sin(time * 5 + t.seed);
+      const r = R * t.scale * pulse;
+      const col = t.toColor ? mix(t.color, t.toColor, t.mix) : t.color;
+
+      // äußerer Ring
+      ctx.lineWidth = Math.max(3, r * 0.14);
+      ctx.strokeStyle = col; ctx.globalAlpha = 0.28;
+      circle(t.x, t.y, r * 1.38); ctx.stroke();
+
+      // Countdown-Ring
+      if (prog > 0) {
+        ctx.globalAlpha = 1; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.arc(t.x, t.y, r * 1.38, -Math.PI / 2, -Math.PI / 2 + prog * TAU); ctx.stroke();
+      }
+
+      // Kern
+      ctx.globalAlpha = 1; ctx.fillStyle = col;
+      circle(t.x, t.y, r); ctx.fill();
+
+      // Gewinner: zusätzlicher heller Ring
+      if (t.win) {
+        ctx.strokeStyle = '#fff'; ctx.lineWidth = 4; ctx.globalAlpha = 0.9;
+        circle(t.x, t.y, r * 1.12); ctx.stroke(); ctx.globalAlpha = 1;
+      }
+
+      // Label (über dem Finger, damit es sichtbar bleibt)
+      if (t.label) {
+        const big = S.mode === 'order';
+        const fs = big ? Math.round(R * 0.85) : Math.round(R * 0.42);
+        const off = r * 1.38 + fs * 0.85;
+        const ly = t.y - off < fs ? t.y + off : t.y - off;
+        ctx.font = `800 ${fs}px system-ui,-apple-system,Segoe UI,Roboto,sans-serif`;
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.globalAlpha = Math.min(1, t.mix || 1);
+        ctx.fillStyle = 'rgba(0,0,0,.45)'; ctx.fillText(t.label, t.x + 2, ly + 2);
+        ctx.fillStyle = '#fff'; ctx.fillText(t.label, t.x, ly);
+        ctx.globalAlpha = 1;
+      }
+    }
+    if (S.touches.size === 0 && document.body.classList.contains('active')) document.body.classList.remove('active');
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+
+  /* ---------- Steuerung ---------- */
+  const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+  function renderControls() {
+    document.querySelectorAll('#modes button').forEach(b => b.classList.toggle('on', b.dataset.mode === S.mode));
+    const st = $('#stepper');
+    st.classList.toggle('hidden', S.mode === 'order');
+    if (S.mode === 'pick') {
+      $('#stepLabel').textContent = plural(S.winners, 'Person', 'Personen');
+      $('#hintSub').textContent = S.winners === 1 ? 'Nach kurzer Zeit wird 1 Person zufällig ausgewählt.' : `Nach kurzer Zeit werden ${S.winners} Personen zufällig ausgewählt.`;
+    } else if (S.mode === 'teams') {
+      $('#stepLabel').textContent = `${S.teams} Teams`;
+      $('#hintSub').textContent = `Alle werden zufällig in ${S.teams} gleich große Teams aufgeteilt.`;
+    } else {
+      $('#hintSub').textContent = 'Alle bekommen eine zufällige Nummer – die Reihenfolge steht.';
+    }
+    store.set('mode', S.mode); store.set('winners', S.winners); store.set('teams', S.teams);
+  }
+  $('#modes').addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    S.mode = b.dataset.mode; renderControls();
+  });
+  function step(d) {
+    if (S.mode === 'pick') S.winners = Math.max(1, Math.min(10, S.winners + d));
+    if (S.mode === 'teams') S.teams = Math.max(2, Math.min(8, S.teams + d));
+    renderControls();
+  }
+  $('#minus').addEventListener('click', () => step(-1));
+  $('#plus').addEventListener('click', () => step(1));
+  renderControls();
+
+  /* ================= Namen-Liste ================= */
+  const sheet = $('#sheet'), namesEl = $('#names'), result = $('#result');
+  const N = { nPick: store.get('nPick', 1), nTeams: store.get('nTeams', 2) };
+  let drawn = store.get('drawn', []);
+  namesEl.value = store.get('names', '');
+  $('#noRepeat').checked = store.get('noRepeat', false);
+
+  const names = () => [...new Set(namesEl.value.split(/[\n,;]+/).map(s => s.trim()).filter(Boolean))];
+
+  function renderNameMeta() {
+    const n = names().length;
+    $('#nameCount').textContent = plural(n, 'Name', 'Namen');
+    $('#nPickLbl').textContent = plural(N.nPick, 'Person', 'Personen');
+    $('#nTeamsLbl').textContent = `${N.nTeams} Teams`;
+  }
+  namesEl.addEventListener('input', () => { store.set('names', namesEl.value); renderNameMeta(); });
+  $('#clearNames').addEventListener('click', () => { namesEl.value = ''; store.set('names', ''); drawn = []; store.set('drawn', drawn); result.innerHTML = ''; renderNameMeta(); namesEl.focus(); });
+  $('#noRepeat').addEventListener('change', e => { store.set('noRepeat', e.target.checked); if (!e.target.checked) { drawn = []; store.set('drawn', drawn); } });
+  sheet.querySelectorAll('.tool .stepper button').forEach(b => b.addEventListener('click', () => {
+    const key = b.dataset.k, d = +b.dataset.d;
+    N[key] = key === 'nPick' ? Math.max(1, Math.min(20, N[key] + d)) : Math.max(2, Math.min(12, N[key] + d));
+    store.set(key, N[key]); renderNameMeta();
+  }));
+
+  function openSheet() { sheet.classList.add('open'); sheet.setAttribute('aria-hidden', 'false'); renderNameMeta(); }
+  function closeSheet() { sheet.classList.remove('open'); sheet.setAttribute('aria-hidden', 'true'); namesEl.blur(); }
+  $('#openNames').addEventListener('click', openSheet);
+  $('#closeNames').addEventListener('click', closeSheet);
+  sheet.addEventListener('click', e => { if (e.target === sheet) closeSheet(); });
+  addEventListener('keydown', e => { if (e.key === 'Escape') closeSheet(); });
+
+  const need = (min, what) => { result.innerHTML = `<div class="msg">Bitte mindestens ${min} Namen eintragen, um ${what}.</div>`; };
+  let spinTimer = null;
+  const copyBtn = text => {
+    const bar = document.createElement('div'); bar.className = 'resbar';
+    const b = document.createElement('button'); b.className = 'link'; b.textContent = 'Ergebnis kopieren';
+    b.onclick = async () => { try { await navigator.clipboard.writeText(text); b.textContent = 'Kopiert ✓'; } catch { b.textContent = 'Kopieren nicht möglich'; } };
+    bar.appendChild(b); return bar;
+  };
+
+  $('#pickBtn').addEventListener('click', () => {
+    clearTimeout(spinTimer);
+    const all = names(), noRep = $('#noRepeat').checked;
+    if (all.length < 1) return need(1, 'jemanden zu ziehen');
+    let pool = noRep ? all.filter(n => !drawn.includes(n)) : all;
+    if (pool.length === 0) {
+      result.innerHTML = `<div class="msg">Alle wurden schon gezogen. <button class="link" id="resetDrawn">Von vorne beginnen</button></div>`;
+      $('#resetDrawn').onclick = () => { drawn = []; store.set('drawn', drawn); $('#pickBtn').click(); };
+      return;
+    }
+    const count = Math.min(N.nPick, pool.length);
+    const winners = shuffle(pool).slice(0, count);
+    result.innerHTML = `<div class="big"><div class="lbl">${count === 1 ? 'Ausgewählt' : count + ' ausgewählt'}</div><div class="name spin" id="spinName"></div></div>`;
+    const el = $('#spinName');
+    let delay = 40, steps = 0;
+    const tick = () => {
+      el.textContent = pool.length > 1 ? shuffle(pool).slice(0, count).join(' · ') : pool[0];
+      steps++; delay *= 1.12;
+      if (delay < 320) { vibrate(4); spinTimer = setTimeout(tick, delay); }
+      else {
+        el.textContent = winners.join(' · ');
+        el.classList.remove('spin'); el.classList.add('win'); vibrate([30, 40, 90]);
+        if (noRep) { drawn.push(...winners); store.set('drawn', drawn); }
+        if (noRep && drawn.length) {
+          const d = document.createElement('div'); d.className = 'drawn';
+          const rest = all.filter(n => !drawn.includes(n)).length;
+          d.innerHTML = `Bereits gezogen: ${drawn.map(esc).join(', ')} · noch ${rest} übrig · <button class="link" id="resetDrawn2">zurücksetzen</button>`;
+          result.appendChild(d);
+          $('#resetDrawn2').onclick = () => { drawn = []; store.set('drawn', drawn); d.remove(); };
+        }
+      }
+    };
+    tick();
+  });
+
+  $('#teamsBtn').addEventListener('click', () => {
+    clearTimeout(spinTimer);
+    const all = names(), n = N.nTeams;
+    if (all.length < n) return need(n, `${n} Teams zu bilden`);
+    const groups = Array.from({ length: n }, () => []);
+    shuffle(all).forEach((name, i) => groups[i % n].push(name));
+    const html = groups.map((g, i) => `
+      <div class="team" style="animation-delay:${i * 70}ms">
+        <h3 style="background:${TEAM_COLORS[i % TEAM_COLORS.length]}">Team ${TEAM_NAMES[i % TEAM_NAMES.length]} · ${g.length}</h3>
+        <ul>${g.map(x => `<li>${esc(x)}</li>`).join('')}</ul>
+      </div>`).join('');
+    result.innerHTML = `<div class="teams">${html}</div>`;
+    result.appendChild(copyBtn(groups.map((g, i) => `Team ${TEAM_NAMES[i % TEAM_NAMES.length]}: ${g.join(', ')}`).join('\n')));
+    vibrate([30, 40, 90]);
+  });
+
+  $('#orderBtn').addEventListener('click', () => {
+    clearTimeout(spinTimer);
+    const all = names();
+    if (all.length < 2) return need(2, 'eine Reihenfolge auszulosen');
+    const order = shuffle(all);
+    result.innerHTML = `<ol class="order">${order.map((x, i) => `<li style="animation-delay:${i * 45}ms">${esc(x)}</li>`).join('')}</ol>`;
+    result.appendChild(copyBtn(order.map((x, i) => `${i + 1}. ${x}`).join('\n')));
+    vibrate([30, 40, 90]);
+  });
+
+  renderNameMeta();
+
+  /* ================= Offline (PWA) ================= */
+  if ('serviceWorker' in navigator && location.protocol === 'https:') {
+    addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+  }
+})();
+</script>
+</body>
+</html>
